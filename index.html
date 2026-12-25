@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Погоня на Kukirin</title>
+<style>
+  body{margin:0;background:#111;color:#fff;font-family:sans-serif;text-align:center}
+  canvas{background:#3a7d2c;display:block;margin:0 auto;touch-action:none}
+  button{background:#f5a623;border:0;padding:14px 26px;font-size:20px;
+         border-radius:10px;margin:6px}
+  #shop{display:none;padding:10px}
+  .item{background:#222;border-radius:10px;padding:10px;margin:8px}
+</style>
+</head>
+<body>
+<h3 id="hud">Монеты: 0</h3>
+<canvas id="game" width="360" height="520"></canvas>
+<div>
+  <button id="left">◀</button>
+  <button id="right">▶</button>
+  <button id="shopBtn">Магазин</button>
+</div>
+<div id="shop"></div>
+
+<script>
+const c = document.getElementById('game'), x = c.getContext('2d');
+const scooters = [
+  {name:'Kukirin G2', speed:5, price:0},
+  {name:'Kukirin G3', speed:7, price:50},
+  {name:'Kukirin G4', speed:9, price:150},
+  {name:'Kukirin G4 Max', speed:12, price:400}
+];
+let coins = +localStorage.coins || 0;
+let owned = JSON.parse(localStorage.owned || '[0]');
+let current = +localStorage.current || 0;
+
+let playerX = 180, roadShift = 0, turn = 0, dist = 0;
+let police = 100, speed = scooters[current].speed;
+let people = [], money = [], keys = {}, over = false, frame = 0;
+
+addEventListener('keydown', e => keys[e.key] = true);
+addEventListener('keyup', e => keys[e.key] = false);
+function hold(id, key){
+  const b = document.getElementById(id);
+  b.ontouchstart = b.onmousedown = e => { e.preventDefault(); keys[key] = true; };
+  b.ontouchend = b.onmouseup = () => keys[key] = false;
+}
+hold('left','ArrowLeft'); hold('right','ArrowRight');
+
+function save(){
+  localStorage.coins = coins;
+  localStorage.owned = JSON.stringify(owned);
+  localStorage.current = current;
+}
+function restart(){
+  playerX = 180; police = 100; dist = 0; people = []; money = [];
+  speed = scooters[current].speed; over = false;
+}
+
+function draw(){
+  x.fillStyle = '#3a7d2c'; x.fillRect(0,0,360,520);
+  // дорога с поворотом
+  x.fillStyle = '#444';
+  x.beginPath();
+  for(let y=0;y<=520;y+=20){
+    const cx = 180 + Math.sin((y+dist)/180)*turn;
+    y===0 ? x.moveTo(cx-110,y) : x.lineTo(cx-110,y);
+  }
+  for(let y=520;y>=0;y-=20){
+    const cx = 180 + Math.sin((y+dist)/180)*turn;
+    x.lineTo(cx+110,y);
+  }
+  x.fill();
+  // разметка
+  x.fillStyle = '#fff';
+  for(let y=-(dist%60);y<520;y+=60){
+    const cx = 180 + Math.sin((y+dist)/180)*turn;
+    x.fillRect(cx-3,y,6,30);
+  }
+  // монеты и люди
+  x.font = '26px serif';
+  money.forEach(m => x.fillText('🪙', m.x, m.y));
+  people.forEach(p => x.fillText('🚶', p.x, p.y));
+  // полиция сзади: чем ближе, тем ниже на экране и больше
+  const py = 520 - police*1.6;
+  x.font = (30 + (100-police)/2) + 'px serif';
+  x.fillText('🚓', playerX-20, Math.min(py,515));
+  // игрок
+  x.font = '44px serif';
+  x.fillText('🛴', playerX-22, 440);
+  x.font = 'bold 15px sans-serif'; x.fillStyle = '#fff';
+  x.fillText(scooters[current].name, playerX-40, 465);
+  if(over){
+    x.fillStyle = 'rgba(0,0,0,.7)'; x.fillRect(0,200,360,120);
+    x.fillStyle = '#fff'; x.font = 'bold 26px sans-serif';
+    x.fillText('Полиция поймала!', 70, 250);
+    x.font = '18px sans-serif';
+    x.fillText('Нажми на экран, чтобы ещё раз', 55, 285);
+  }
+}
+
+function step(){
+  if(!over){
+    frame++; dist += speed;
+    turn = Math.sin(dist/2500) * 70;
+    if(keys['ArrowLeft']) playerX -= 5;
+    if(keys['ArrowRight']) playerX += 5;
+    const cx = 180 + Math.sin((420+dist)/180)*turn;
+    if(Math.abs(playerX-cx) > 105){ speed = Math.max(2, speed-0.1); police -= 0.25; }
+    else speed = Math.min(scooters[current].speed, speed+0.05);
+    police -= 0.06 + (scooters[current].speed-speed)*0.05;
+    if(frame % 70 === 0) people.push({x:cx-90+Math.random()*180, y:-30});
+    if(frame % 45 === 0) money.push({x:cx-90+Math.random()*180, y:-30});
+    people.forEach(p => p.y += speed);
+    money.forEach(m => m.y += speed);
+    people = people.filter(p => {
+      if(Math.abs(p.x-playerX)<35 && Math.abs(p.y-420)<40){
+        police -= 25; speed = 2; return false;
+      }
+      return p.y < 550;
+    });
+    money = money.filter(m => {
+      if(Math.abs(m.x-playerX)<40 && Math.abs(m.y-420)<45){
+        coins += 5; save(); return false;
+      }
+      return m.y < 550;
+    });
+    if(police <= 0) over = true;
+    document.getElementById('hud').textContent =
+      'Монеты: ' + coins + ' | Дистанция: ' + Math.floor(dist/50) + ' м';
+  }
+  draw();
+  requestAnimationFrame(step);
+}
+c.onclick = () => { if(over) restart(); };
+
+const shop = document.getElementById('shop');
+document.getElementById('shopBtn').onclick = () => {
+  shop.style.display = shop.style.display === 'block' ? 'none' : 'block';
+  shop.innerHTML = '<h3>Магазин самокатов</h3>' + scooters.map((s,i) =>
+    `<div class="item"><b>${s.name}</b> скорость ${s.speed}<br>
+     <button onclick="buy(${i})">${owned.includes(i) ?
+       (current===i ? 'Выбран' : 'Выбрать') : 'Купить за ' + s.price + ' 🪙'}
+     </button></div>`).join('');
+};
+window.buy = i => {
+  if(owned.includes(i)) current = i;
+  else if(coins >= scooters[i].price){
+    coins -= scooters[i].price; owned.push(i); current = i;
+  } else { alert('Не хватает монет!'); return; }
+  save(); restart();
+  document.getElementById('shopBtn').click();
+  document.getElementById('shopBtn').click();
+};
+step();
+</script>
+</body>
+</html>
